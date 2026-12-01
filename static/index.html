@@ -42,6 +42,12 @@
     </section>
 
     <aside class="side glass" id="panel-chamada">
+      <form id="form-manual" class="manual" autocomplete="off">
+        <h2>Sem câmera? Digite seus dados</h2>
+        <label>Nome<input id="manual-nome" required minlength="2" placeholder="Ex.: Maria Silva" /></label>
+        <label>Matrícula<input id="manual-matricula" required inputmode="numeric" placeholder="Ex.: 2026010" /></label>
+        <button id="btn-manual" type="submit" class="primary">Registrar presença</button>
+      </form>
       <h2>Presenças de hoje <span class="badge" id="count">0</span></h2>
       <ul id="lista-presencas" class="lista"></ul>
     </aside>
@@ -50,7 +56,10 @@
       <h2>Cadastrar rosto</h2>
       <form id="form-cadastro" autocomplete="off">
         <label>Nome<input id="input-nome" required minlength="2" placeholder="Ex.: Maria Silva" /></label>
-        <label>Matrícula<input id="input-matricula" required placeholder="Ex.: 2026010" /></label>
+        <label>Matrícula<input id="input-matricula" required inputmode="numeric" placeholder="Ex.: 2026010" /></label>
+        <label class="check"><input id="input-consentimento" type="checkbox" required />
+          <span>Autorizo o uso da imagem do meu rosto apenas para registrar minha presença nesta turma.
+          Posso pedir a remoção a qualquer momento e continuar usando nome e matrícula.</span></label>
         <p class="hint">Posicione o rosto no centro. Serão capturadas 5 amostras.</p>
         <div class="progress"><div id="progress-bar"></div></div>
         <button id="btn-capturar" type="submit" class="primary">Capturar e salvar</button>
@@ -61,6 +70,16 @@
   <div id="start-overlay" class="start-overlay">
     <button id="btn-start" class="primary big">Toque para iniciar o totem</button>
     <p>Ativa câmera, som e tela cheia</p>
+  </div>
+
+  <div id="ativar-overlay" class="start-overlay hidden">
+    <form id="form-ativar" class="ativar glass" autocomplete="off">
+      <h2>Ativar este tablet</h2>
+      <p class="hint">Só o professor faz isso, uma vez. Digite o PIN de administrador.</p>
+      <label>PIN<input id="ativar-pin" type="password" inputmode="numeric" required /></label>
+      <button class="primary" type="submit">Ativar</button>
+      <p class="hint" id="ativar-msg"></p>
+    </form>
   </div>
 </body>
 </html>

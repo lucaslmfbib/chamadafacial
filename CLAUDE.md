@@ -3,16 +3,18 @@
 Totem de chamada escolar por reconhecimento facial. O reconhecimento roda no navegador (face-api.js); o backend FastAPI guarda alunos, embeddings e presenças.
 
 ## Estrutura
-- `main.py`: FastAPI + SQLAlchemy. Usa `DATABASE_URL`/`POSTGRES_URL` (Postgres/Neon em produção, na Vercel) e cai no SQLite localmente. Cria dados de seed (3 alunos demo com embeddings aleatórios que não reconhecem ninguém).
+- `main.py`: FastAPI + SQLAlchemy. Usa `DATABASE_URL`/`POSTGRES_URL` (Postgres/Neon em produção, na Vercel) e cai no SQLite localmente. Só localmente (ou com `SEED_DEMO=1`) cria 3 alunos demo, matrículas 2026001 a 2026003, com embeddings aleatórios.
 - `static/index.html`, `static/script.js`, `static/style.css`: totem (cadastro e chamada). Ajustes de threshold, cooldown e frames ficam no objeto `CONFIG` em `script.js`.
 - `static/admin.html`: tela administrativa.
 - `static/models/`: pesos do face-api.js. `download_models.py` baixa os pesos; sem eles, vêm da CDN.
 
-## API
-- `GET /api/alunos/embeddings`: id, nome, matrícula, embedding[128]
-- `POST /api/alunos`: cria/atualiza `{nome, matricula, embedding}`
-- `POST /api/presenca`: `{aluno_id}` → `registrada` ou `ja_registrada` (1 vez por dia)
-- `GET /api/presencas/hoje`
+## Segurança e fluxo
+- Rotas do totem exigem `X-Totem-Token`, que o tablet recebe uma vez em `POST /api/totem/ativar` com o PIN do professor (HMAC derivado de `TOTEM_SECRET` ou do `ADMIN_PIN`). Rotas `/api/admin/*` exigem `X-Admin-Pin`.
+- Em produção (`DATABASE_URL`/`POSTGRES_URL` ou `VERCEL` definidos), `ADMIN_PIN` é obrigatório; sem ele tudo responde 503. Localmente o padrão é `1234`.
+- Presença por rosto (`POST /api/presenca`) ou por nome + matrícula (`POST /api/presenca/manual`); a coluna `presencas.metodo` guarda `facial` ou `manual`. O nome confere por `nome_confere()` (primeiro nome igual, demais palavras contidas, sem acento).
+- Cadastro de rosto (`POST /api/alunos`) exige `consentimento: true` (grava `consentimento_em`), não sobrescreve rosto existente e, se a matrícula está na lista, exige nome que confere.
+- Lista da turma: `POST /api/admin/alunos/lote` (linhas `Nome;Matrícula`). Remover rosto: `DELETE /api/admin/alunos/{id}/rosto`.
+- Colunas novas são adicionadas em bancos antigos por `_migrar()` na inicialização. Ao criar outra coluna, incluí-la lá.
 - Documentação interativa em `/docs`.
 
 ## Como rodar
@@ -26,4 +28,5 @@ Para usar num tablet na rede local, a câmera exige HTTPS: gerar certificado aut
 ## Convenções
 - Embeddings faciais são dados pessoais sensíveis (LGPD): não logar, não expor em endpoints públicos novos sem necessidade.
 - Não commitar `key.pem`, `cert.pem` nem o banco SQLite.
-- Não há testes automatizados; validar pelo `/docs` e pelo fluxo cadastro → chamada.
+- Uso real: um tablet fixo na sala, uma turma, cerca de 50 alunos, uma chamada por dia.
+- Não há testes automatizados; validar pelo `/docs` e pelo fluxo lista → ativação → cadastro → chamada (rosto e manual).
