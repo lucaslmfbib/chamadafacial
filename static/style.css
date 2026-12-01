@@ -75,6 +75,14 @@ input:focus { border-color: var(--accent); }
 .primary:disabled { opacity: .5; }
 .big { font-size: 1.4rem; padding: 22px 36px; border-radius: 20px; box-shadow: 0 10px 40px hsla(258,90%,60%,.45); }
 
+.manual { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); gap: 10px; }
+.manual h2 { margin-bottom: 4px; }
+label.check { flex-direction: row; align-items: flex-start; gap: 10px; font-size: .85rem; line-height: 1.35; }
+label.check input { width: 22px; height: 22px; flex: none; margin-top: 2px; accent-color: var(--accent); }
+.ativar { width: min(92vw, 380px); padding: 24px; border-radius: 20px; color: var(--text); }
+.ativar h2 { font-size: 1.2rem; font-weight: 500; }
+#ativar-overlay { z-index: 11; }
+
 .start-overlay { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
   background: rgba(5,8,18,.85); backdrop-filter: blur(10px); color: var(--muted); }
 

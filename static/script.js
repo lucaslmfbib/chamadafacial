@@ -29,6 +29,52 @@ const state = {
   audioCtx: null,
 };
 
+/* Token do totem: obtido uma vez com o PIN do professor e guardado no tablet. */
+const TOKEN_KEY = 'totem-token';
+const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
+const setToken = (t) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {} };
+
+class TotemNaoAtivado extends Error {}
+
+/* fetch para a API do totem: envia o token e trata tablet não ativado. */
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    cache: 'no-store', ...opts,
+    headers: { 'Content-Type': 'application/json', 'X-Totem-Token': getToken(), ...(opts.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { setToken(''); throw new TotemNaoAtivado('Tablet não ativado'); }
+  if (!res.ok) {
+    const d = data.detail;
+    throw new Error(typeof d === 'string' ? d : 'Dados inválidos. Confira os campos.');
+  }
+  return data;
+}
+
+/* Mostra a tela de ativação e espera o professor digitar o PIN. */
+function pedirAtivacao(msg = '') {
+  $('ativar-overlay').classList.remove('hidden');
+  $('ativar-msg').textContent = msg;
+  $('ativar-pin').value = '';
+  setTimeout(() => $('ativar-pin').focus(), 50);
+  return new Promise((resolve) => {
+    $('form-ativar').onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        const res = await fetch('/api/totem/ativar', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: $('ativar-pin').value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || 'PIN inválido');
+        setToken(data.token);
+        $('ativar-overlay').classList.add('hidden');
+        resolve();
+      } catch (e) { $('ativar-msg').textContent = e.message; }
+    };
+  });
+}
+
 const detectorOptions = () =>
   new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
 
@@ -98,10 +144,9 @@ async function loadModels() {
 }
 
 async function loadEmbeddings() {
-  const res = await fetch('/api/alunos/embeddings', { cache: 'no-store' });
-  if (!res.ok) throw new Error('Falha ao carregar embeddings');
-  const lista = await res.json();
+  const lista = await api('/api/alunos/embeddings');
   state.alunos.clear();
+  if (typeof faceapi === 'undefined') return; // biblioteca não carregou: só o modo manual funciona
   const labeled = lista
     .filter((a) => Array.isArray(a.embedding) && a.embedding.length === 128)
     .map((a) => {
@@ -114,7 +159,7 @@ async function loadEmbeddings() {
 
 async function loadPresencasHoje() {
   try {
-    const lista = await (await fetch('/api/presencas/hoje', { cache: 'no-store' })).json();
+    const lista = await api('/api/presencas/hoje');
     const ul = $('lista-presencas'); ul.innerHTML = '';
     lista.forEach((p) => ul.append(itemPresenca(p.nome, p.timestamp)));
     $('count').textContent = lista.length;
@@ -220,27 +265,54 @@ async function registrarPresenca(aluno) {
   state.inFlight.add(id);
   state.cooldown.set(id, now);
   try {
-    const res = await fetch('/api/presenca', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ aluno_id: aluno.id }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Erro no servidor');
-    if (data.status === 'registrada') {
-      setBanner('ok', '✅', `Presença confirmada: ${data.nome}`, `Matrícula ${data.matricula} · ${new Date(data.timestamp).toLocaleTimeString('pt-BR')}`);
-      beep('ok'); successFx();
-      $('lista-presencas').prepend(itemPresenca(data.nome, data.timestamp));
-      $('count').textContent = Number($('count').textContent) + 1;
-    } else {
-      setBanner('warn', 'ℹ️', `Olá, ${data.nome}!`, data.mensagem);
-      beep('warn');
-    }
+    const data = await api('/api/presenca', { method: 'POST', body: JSON.stringify({ aluno_id: aluno.id }) });
+    mostrarResultado(data);
   } catch (e) {
     state.cooldown.delete(id); // permite nova tentativa
-    setBanner('err', '⚠️', 'Falha ao registrar presença', e.message);
-    beep('err');
+    tratarErro(e, 'Falha ao registrar presença');
   } finally {
     state.inFlight.delete(id);
+  }
+}
+
+function mostrarResultado(data) {
+  if (data.status === 'registrada') {
+    setBanner('ok', '✅', `Presença confirmada: ${data.nome}`, `Matrícula ${data.matricula} · ${new Date(data.timestamp).toLocaleTimeString('pt-BR')}`);
+    beep('ok'); successFx();
+    $('lista-presencas').prepend(itemPresenca(data.nome, data.timestamp));
+    $('count').textContent = Number($('count').textContent) + 1;
+  } else {
+    setBanner('warn', 'ℹ️', `Olá, ${data.nome}!`, data.mensagem);
+    beep('warn');
+  }
+}
+
+function tratarErro(e, titulo) {
+  if (e instanceof TotemNaoAtivado) {
+    pedirAtivacao('O tablet precisa ser ativado de novo pelo professor.').then(() => loadEmbeddings().catch(console.warn));
+    return;
+  }
+  setBanner('err', '⚠️', titulo, e.message);
+  beep('err');
+}
+
+/* --------------------------------------------- Presença sem câmera ------ */
+async function registrarManual(ev) {
+  ev.preventDefault();
+  const btn = $('btn-manual');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/presenca/manual', {
+      method: 'POST',
+      body: JSON.stringify({ nome: $('manual-nome').value.trim(), matricula: $('manual-matricula').value.trim() }),
+    });
+    mostrarResultado(data);
+    ev.target.reset();
+    document.activeElement?.blur(); // fecha o teclado do tablet
+  } catch (e) {
+    tratarErro(e, 'Presença não registrada');
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -268,18 +340,16 @@ async function capturarCadastro(ev) {
 
     // Embedding de referência = média das amostras (mais robusto a variação de pose/luz).
     const media = Array.from({ length: 128 }, (_, i) => amostras.reduce((s, a) => s + a[i], 0) / amostras.length);
-    const res = await fetch('/api/alunos', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nome, matricula, embedding: media }),
+    const data = await api('/api/alunos', {
+      method: 'POST',
+      body: JSON.stringify({ nome, matricula, embedding: media, consentimento: $('input-consentimento').checked }),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(JSON.stringify(data.detail));
     await loadEmbeddings();
     setBanner('ok', '🎉', `${data.nome} cadastrado(a)!`, `Registro ${data.status}. Já pode usar o modo Chamada.`);
     beep('ok'); successFx();
     ev.target.reset();
   } catch (e) {
-    setBanner('err', '⚠️', 'Cadastro não concluído', e.message); beep('err');
+    tratarErro(e, 'Cadastro não concluído');
   } finally {
     btn.disabled = false; state.enrolling = false;
     setTimeout(() => (bar.style.width = '0'), 1200);
@@ -302,11 +372,26 @@ async function boot() {
   beep('warn'); // desbloqueia o áudio (exige gesto do usuário no iOS)
   document.documentElement.requestFullscreen?.().catch(() => {});
   try {
-    setBanner('', '⏳', 'Inicializando…', 'Carregando modelos de reconhecimento', true);
-    await Promise.all([loadModels(), startCamera()]);
+    if (!getToken()) await pedirAtivacao();
     setBanner('', '⏳', 'Inicializando…', 'Carregando alunos cadastrados', true);
-    await loadEmbeddings();
+    try { await loadEmbeddings(); }
+    catch (e) {
+      if (!(e instanceof TotemNaoAtivado)) throw e;
+      await pedirAtivacao('PIN alterado ou tablet desativado. Ative de novo.');
+      await loadEmbeddings();
+    }
     await loadPresencasHoje();
+    // A presença por nome e matrícula já funciona daqui em diante, mesmo se a câmera falhar.
+    $('form-manual').addEventListener('submit', registrarManual);
+    setBanner('', '⏳', 'Inicializando…', 'Carregando câmera e reconhecimento', true);
+    try {
+      await Promise.all([loadModels(), startCamera()]);
+    } catch (e) {
+      console.error(e);
+      $('status-dot').className = 'dot err';
+      setBanner('err', '📷', 'Câmera indisponível', 'Use o formulário ao lado: nome e matrícula.', true);
+      return;
+    }
     $('status-dot').className = 'dot ok';
     idleBanner();
     detectionLoop();
